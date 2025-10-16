@@ -1,0 +1,116 @@
+
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PDF Extract API - Testeur</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:24px;max-width:960px}
+    .row{display:flex;gap:12px;flex-wrap:wrap}
+    .card{border:1px solid #ddd;border-radius:12px;padding:14px}
+    .btn{border:1px solid #111;background:#111;color:#fff;padding:8px 12px;border-radius:8px;cursor:pointer}
+    .ghost{background:#f6f6f6;color:#111;border-color:#bbb}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+    .pair{border:1px solid #eee;border-radius:10px;padding:10px}
+    img{width:100%;height:220px;object-fit:cover;border-radius:8px;border:1px solid #ddd;background:#fafafa}
+    pre{background:#0b1020;color:#d7e2ff;padding:10px;border-radius:8px;overflow:auto;max-height:220px}
+    .muted{color:#666}
+    .badge{display:inline-block;background:#eef;color:#223;padding:2px 8px;border-radius:999px;font-size:12px}
+  </style>
+</head>
+<body>
+  <h1>PDF Extract API — Test rapide</h1>
+  <p class="muted">Ce projet expose une fonction serverless Vercel qui extrait les images d’un PDF avec PyMuPDF.</p>
+
+  <div class="card">
+    <div class="row" style="align-items:center">
+      <input id="file" type="file" accept="application/pdf">
+      <button id="ping" class="btn ghost" type="button">Tester l’API</button>
+      <button id="run" class="btn" type="button">Extraire</button>
+      <span id="status" class="muted"></span>
+    </div>
+    <details style="margin-top:10px">
+      <summary>Logs</summary>
+      <pre id="logs"></pre>
+    </details>
+  </div>
+
+  <div id="out" class="grid" style="margin-top:16px"></div>
+
+<script>
+const PRETTY = "/api/extract-images";
+const NATIVE = "/api/extract_images"; // fallback
+
+const el = id => document.getElementById(id);
+const log = m => { el('logs').textContent += m + "\n"; el('logs').scrollTop = el('logs').scrollHeight; };
+const setStatus = t => { el('status').textContent = t; };
+
+async function pingOne(url) {
+  const r = await fetch(url);
+  log(url + " -> " + r.status + " " + r.statusText);
+  if (!r.ok) throw new Error("KO " + r.status);
+  const txt = await r.text();
+  log(txt);
+  return true;
+}
+
+async function pingAPI() {
+  setStatus("Ping…");
+  try {
+    await pingOne(PRETTY) || await pingOne(NATIVE);
+    setStatus("API OK ✅");
+  } catch (e) {
+    try {
+      await pingOne(NATIVE);
+      setStatus("API OK (fallback) ✅");
+    } catch (e2) {
+      setStatus("API KO ❌");
+    }
+  }
+}
+
+async function postPDF(file) {
+  const form = new FormData();
+  form.append("pdf", file, file.name);
+  // try pretty first
+  let r = await fetch(PRETTY, { method: "POST", body: form });
+  log("POST " + PRETTY + " -> " + r.status);
+  if (r.status === 404) {
+    r = await fetch(NATIVE, { method: "POST", body: form });
+    log("POST " + NATIVE + " -> " + r.status);
+  }
+  if (!r.ok) throw new Error("API error: " + r.status);
+  return r.json();
+}
+
+async function run() {
+  const f = el('file').files?.[0];
+  if (!f) { alert("Choisis un PDF"); return; }
+  setStatus("Extraction…");
+  try {
+    const data = await postPDF(f);
+    const out = el('out'); out.innerHTML = "";
+    let count = 0;
+    for (const page of (data.pages||[])) {
+      (page.images||[]).forEach((src, idx) => {
+        count++;
+        const card = document.createElement('div');
+        card.className = "pair";
+        card.innerHTML = "<div class='badge'>Page " + page.page + " • #" + (idx+1) + "</div><img/>";
+        card.querySelector("img").src = src;
+        out.appendChild(card);
+      });
+    }
+    setStatus("OK ✅ " + count + " image(s)");
+  } catch (e) {
+    log("Erreur: " + e.message);
+    setStatus("❌ " + e.message);
+  }
+}
+
+el('ping').addEventListener('click', pingAPI);
+el('run').addEventListener('click', run);
+</script>
+</body>
+</html>
